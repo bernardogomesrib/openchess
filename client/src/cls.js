@@ -13,8 +13,8 @@ export const CLS = {
 };
 /** Order used in lists and counts: best news first. */
 export const CLS_ORDER = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
-/** Classes shown as a badge on the board (the interesting ones). */
-export const BADGED = ['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+/** Classes shown as a badge on the board and beside the move. */
+export const BADGED = CLS_ORDER;
 
 /** SVG for chessground's customSvg: a round badge in the top-right corner of a square. */
 export function badgeSvg(cls) {

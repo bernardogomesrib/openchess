@@ -714,8 +714,8 @@ cg-board { border-radius: 10px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), var(--s
 @keyframes seg-pop { 0% { transform: scaleY(1); } 35% { transform: scaleY(2.1); } 100% { transform: scaleY(1); } }
 .combo.bump { animation: bump 520ms var(--spring); }
 @keyframes bump { 0% { transform: scale(.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
-.cg-wrap .cg-custom-svgs g { transform-box: fill-box; transform-origin: center; animation: badge-pop 480ms var(--spring) both; }
-@keyframes badge-pop { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
+.cg-wrap .cg-custom-svgs > g > g { animation: badge-pop 480ms var(--spring) both; }
+@keyframes badge-pop { from { opacity: 0; } to { opacity: 1; } }
 .option:not(:disabled):active { transform: scale(.985); }
 .option.right { animation: option-ok 560ms var(--spring); }
 .option.wrong { animation: shake 320ms var(--ease); }
@@ -726,7 +726,7 @@ cg-board { border-radius: 10px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), var(--s
 .unit .lrow { animation: step-in 420ms var(--ease) both; }
 .unit li:nth-child(2) .lrow { animation-delay: 60ms; } .unit li:nth-child(3) .lrow { animation-delay: 120ms; } .unit li:nth-child(4) .lrow { animation-delay: 180ms; }
 @media (prefers-reduced-motion: reduce) {
-  .stage.enter :is(.teach-board, .ex-board, .teach-copy, .ex-panel, .finish) > *, .stage.enter .teach-board, .stage.enter .ex-board, .feedback, .seg.done, .cg-wrap .cg-custom-svgs g,
+  .stage.enter :is(.teach-board, .ex-board, .teach-copy, .ex-panel, .finish) > *, .stage.enter .teach-board, .stage.enter .ex-board, .feedback, .seg.done, .cg-wrap .cg-custom-svgs > g > g,
   .learn2 .l-head, .learn2 .l-main > *, .streak-panel, .unit .lrow, .option.right, .option.wrong, .fb-title svg, .lrow.done .node svg { animation: none !important; }
   .point:hover { transform: none; }
 }
