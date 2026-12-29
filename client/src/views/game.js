@@ -117,9 +117,11 @@ export function mount(root) {
   cleanups.push(() => { document.removeEventListener('fullscreenchange', onFs); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); });
 
   // ---------- clocks ----------
+  function clockStarted() { return G?.ephemeral || chess.history().length >= 2; }
+
   const tickTimer = setInterval(() => {
     const now = performance.now(); const dt = now - lastTick; lastTick = now;
-    if (!timed || over || chess.history().length < 2) { renderClocks(); return; }
+    if (!timed || over || !clockStarted()) { renderClocks(); return; }
     clocks[chess.turn()] = Math.max(0, clocks[chess.turn()] - dt);
     if (G.mode === 'computer' && clocks[chess.turn()] <= 0) {
       finish(chess.turn() === 'w' ? '0-1' : '1-0', 'timeout');
@@ -134,7 +136,7 @@ export function mount(root) {
     for (const [el, c] of [[dom.meClock, me], [dom.oppClock, opp]]) {
       el.style.display = timed ? '' : 'none';
       el.textContent = timed ? fmtClock(clocks[c]) : '';
-      const running = timed && !over && chess.history().length >= 2 && chess.turn() === c;
+      const running = timed && !over && clockStarted() && chess.turn() === c;
       el.classList.toggle('active', running);
       el.classList.toggle('low', timed && !over && clocks[c] < 20_000 && clocks[c] > 0 && running);
     }
@@ -143,16 +145,17 @@ export function mount(root) {
   // ---------- computer games ----------
   async function startComputer(c, resumeData) {
     const level = LEVELS.find((l) => l.id === c.levelId) ?? LEVELS[3];
+    if (c.reviewPosition) chess = new Chess(c.reviewPosition);
     G = {
       mode: 'computer', color: c.color, level, time: c.time, inc: c.inc,
       me: { name: get().player.name, rating: get().ratings.computer.r },
       opp: { name: level.group === 'legend' || level.group === 'famous' ? level.name : `Computer · ${level.name}`, rating: level.elo },
-      id: uid(10),
+      id: uid(10), ephemeral: !!c.ephemeral, reviewGameId: c.reviewGameId,
     };
     timed = c.time > 0;
     clocks = timed ? { w: c.time * 60_000, b: c.time * 60_000 } : { w: 0, b: 0 };
     buildLayout();
-    setupBoard(G.color);
+    setupBoard(G.color, c.reviewPosition ? chess.fen() : undefined);
     if (resumeData) {
       hintUsed = !!resumeData.hintUsed;
       try { chess.loadPgn(resumeData.pgn); } catch { chess = new Chess(); }
@@ -272,7 +275,7 @@ export function mount(root) {
       board.setPosition(chess.fen(), { lastMove: [mv.from, mv.to] });
       if (who === 'me') play(kind); else setTimeout(() => play(kind), 200);
     } else play(kind); // you are looking at an earlier position: the live board waits for you
-    if (G.mode === 'computer' && timed && chess.history().length > 2) {
+    if (G.mode === 'computer' && timed && (G.ephemeral || chess.history().length > 2)) {
       clocks[mv.color] += G.inc * 1000;
     }
     drawOfferFromOpp = false; confirming = null;
@@ -299,7 +302,7 @@ export function mount(root) {
   }
 
   function persist() {
-    if (over || G.mode !== 'computer') return;
+    if (over || G.mode !== 'computer' || G.ephemeral) return;
     saveActive({ mode: 'computer', cfg: { mode: 'computer', levelId: G.level.id, color: G.color, time: G.time, inc: G.inc }, pgn: chess.pgn(), clocks, hintUsed, id: G.id });
   }
 
@@ -312,15 +315,15 @@ export function mount(root) {
     teaching.card.hide();
     board.cancelPremove();
     board.setInteractive(null);
-    clearActive();
+    if (!G.ephemeral) clearActive();
     if (G.mode === 'online') { clearOnline(); net.leave(); }
     play('end');
     const aborted = reason === 'aborted';
     const outcome = result === '1/2-1/2' ? 'draw' : (result === '1-0') === (G.color === 'w') ? 'win' : 'loss';
 
-    const pgn = serverPgn ?? buildPgn(result);
+    const pgn = serverPgn ?? (G.ephemeral ? null : buildPgn(result));
     let record = null; let unlockedNow = null;
-    if (!aborted && chess.history().length >= 2) {
+    if (!G.ephemeral && !aborted && chess.history().length >= 2) {
       const pool = get().ratings[G.mode === 'online' ? 'online' : 'computer'];
       const tooShort = reason === 'resignation' && chess.history().length < 6; // a quick resign is not a real game
       const rated = !(G.mode === 'computer' && hintUsed) && !tooShort;
@@ -428,7 +431,7 @@ export function mount(root) {
     const mine = chess.turn() === G.color;
     let t;
     if (G.mode === 'computer' && thinking) t = `${G.opp.name} is thinking…`;
-    else if (chess.history().length === 0 && mine) t = G.time ? 'Your move — the clock starts after Black replies.' : 'Your move. Good luck!';
+    else if (!G.ephemeral && chess.history().length === 0 && mine) t = G.time ? 'Your move — the clock starts after Black replies.' : 'Your move. Good luck!';
     else t = mine ? 'Your move' : G.mode === 'online' ? "Opponent's move" : `${G.opp.name} to move`;
     if (chess.inCheck()) t += ' — check!';
     if (viewPly !== null) t = `Looking back at ${viewPly === 0 ? 'the starting position' : `move ${Math.ceil(viewPly / 2)}`} — press End or "Back to live" to return.`;
@@ -488,7 +491,12 @@ export function mount(root) {
 
   function doResign() {
     if (G.mode === 'online') { net.send({ t: 'resign' }); return; }
-    if (chess.history().length < 2) { over = true; clearActive(); toast('Game cancelled — nothing was lost.'); location.hash = '#/play'; return; }
+    if (!G.ephemeral && chess.history().length < 2) {
+      over = true; clearActive();
+      toast('Game cancelled — nothing was lost.');
+      location.hash = '#/play';
+      return;
+    }
     finish(G.color === 'w' ? '0-1' : '1-0', 'resignation');
   }
 
@@ -537,9 +545,10 @@ export function mount(root) {
     if (record) {
       actions.append(h('a', { class: 'btn primary big', href: `#/review/${record.id}` }, icon('cap'), ' Review my game'));
     }
+    if (G.ephemeral) actions.append(h('a', { class: 'btn', href: `#/review/${G.reviewGameId}` }, 'Back to review'));
     actions.append(
       h('a', { class: 'btn', href: '#/play' }, 'New game'),
-      G.mode === 'computer' && h('button', { onclick: () => { session.cfg = { mode: 'computer', levelId: G.level.id, color: G.color === 'w' ? 'b' : 'w', time: G.time, inc: G.inc }; window.dispatchEvent(new Event('hashchange')); } }, 'Rematch (swap colours)'));
+      G.mode === 'computer' && !G.ephemeral && h('button', { onclick: () => { session.cfg = { mode: 'computer', levelId: G.level.id, color: G.color === 'w' ? 'b' : 'w', time: G.time, inc: G.inc }; window.dispatchEvent(new Event('hashchange')); } }, 'Rematch (swap colours)'));
     box.append(actions);
     if (record) box.append(h('p', { class: 'small muted' }, 'The review shows accuracy, mistakes, an estimated performance rating and lessons — all computed right in your browser.'));
     clear(dom.result); dom.result.append(box);

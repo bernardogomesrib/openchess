@@ -14,6 +14,8 @@ import { play } from '../sound.js';
 import { detectOpening } from '../openings.js';
 import { teaching } from '../teaching.js';
 import { icon } from '../icons.js';
+import { LEVELS } from '../engine.js';
+import { session } from '../session.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const mistakeCls = ERROR_CLASSES;
@@ -106,6 +108,7 @@ export function mount(root, params) {
       h('button', { id: 'btn-forward', 'aria-label': 'Next move', onclick: () => stepTo(idx + 1) }, '▶'),
       h('button', { 'aria-label': 'End', onclick: () => stepTo(fens.length - 1) }, '⏭'),
       (dom.play = h('button', { id: 'btn-play', onclick: toggleAuto, 'aria-label': 'Play the game through' }, icon('play'), ' Play')),
+      (dom.continue = h('button', { id: 'btn-continue', class: 'primary', onclick: continueFromPosition }, icon('play'), ' Continue from here')),
       h('button', { onclick: () => board.flip() }, icon('flip'), ' Flip'),
       h('button', { id: 'btn-next-mistake', onclick: nextKey }, 'Next mistake ›'),
       (dom.better = h('button', { id: 'btn-better', disabled: true, onclick: () => { stopAuto(); exitRetry(); const pl = idx > 0 ? review.plies[idx - 1] : null; if (pl) go(pl.i + 1, !viewBefore); } }, icon('bulb'), ' Better move')),
@@ -180,6 +183,7 @@ export function mount(root, params) {
         board.setArrows([], ply && BADGED.includes(ply.cls) ? [{ square: ply.uci.slice(2, 4), svg: badgeSvg(ply.cls) }] : []);
         if (m) play(m.captured ? 'capture' : 'move');
       }
+      updateContinueButton();
       const cp = review.series[before && ply ? idx - 1 : idx];
       const pct = winPct(cp);
       dom.evalW.style.height = `${pct}%`;
@@ -197,6 +201,25 @@ export function mount(root, params) {
       const next = keys.find((k) => k > idx) ?? keys[0];
       if (next != null) go(next);
       else toast('No mistakes to show — nice game!');
+    }
+
+    function updateContinueButton() {
+      dom.continue.disabled = new Chess(board.fen).isGameOver();
+    }
+
+    function continueFromPosition() {
+      if (dom.continue.disabled) return;
+      stopAuto(); exitRetry();
+      const opponentLevel = LEVELS.find((level) => level.id === game.opponent.level);
+      const opponentRating = game.opponent.rating ?? get().ratings.computer.r;
+      const level = opponentLevel ?? LEVELS.reduce((closest, candidate) =>
+        Math.abs(candidate.elo - opponentRating) < Math.abs(closest.elo - opponentRating) ? candidate : closest);
+      session.cfg = {
+        mode: 'computer', levelId: level.id, color: myColor,
+        time: game.time ?? 0, inc: game.inc ?? 0,
+        reviewPosition: board.fen, ephemeral: true, reviewGameId: game.id,
+      };
+      location.hash = '#/game';
     }
 
     function renderInfo(ply) {
@@ -231,6 +254,7 @@ export function mount(root, params) {
       for (let j = 0; j < k; j++) { try { last = c.move(ply.pvSan[j]); } catch { break; } }
       board.setPosition(c.fen(), { lastMove: last ? [last.from, last.to] : null });
       board.setArrows([], []);
+      updateContinueButton();
       if (last) play(last.captured ? 'capture' : 'move');
       dom.pv?.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === k - 1));
     }
@@ -242,6 +266,7 @@ export function mount(root, params) {
       stopAuto();
       retry = { ply, busy: false };
       board.setPosition(fens[ply.i]); board.setArrows([], []);
+      updateContinueButton();
       board.setInteractive(myColor);
       clear(dom.retry);
       dom.retry.append(h('div', { class: 'retry-box' }, h('b', {}, 'Your turn again'), h('p', { class: 'small', style: { margin: '.2rem 0 0' } }, `Find a better move than ${ply.san}. Drag a piece, or click it and then a square.`),
@@ -257,9 +282,10 @@ export function mount(root, params) {
       const { ply } = retry;
       const before = new Chess(fens[ply.i]);
       let mv;
-      try { mv = before.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch { board.setPosition(fens[ply.i]); return; }
+      try { mv = before.move({ from: m.from, to: m.to, promotion: m.promotion }); } catch { board.setPosition(fens[ply.i]); updateContinueButton(); return; }
       retry.busy = true;
       board.setPosition(before.fen(), { lastMove: [mv.from, mv.to] }); board.setInteractive(null);
+      updateContinueButton();
       play(mv.captured ? 'capture' : 'move');
       const uci = mv.from + mv.to + (mv.promotion ?? '');
       const again = () => { startRetry(); };
