@@ -1,7 +1,7 @@
 import { Chess } from 'chess.js';
 import { h, clear, toast } from '../util.js';
 import { Board, moveKind } from '../board.js';
-import { buildReview } from '../analysis-core.js';
+import { buildReview, winPct } from '../analysis-core.js';
 import { detectOpening } from '../openings.js';
 import { moveNote } from '../notes.js';
 import { badgeSvg, BADGED, CLS } from '../cls.js';
@@ -100,6 +100,9 @@ export function mount(root, params = []) {
   function buildLayout() {
     clear(root);
     dom.board = h('div', { class: 'boardwrap' });
+    dom.evalW = h('div', { class: 'w' });
+    const evalBar = h('div', { class: 'evalbar', 'aria-hidden': 'true' }, dom.evalW);
+    const evalWrap = h('div', { class: 'evalbar-wrap' }, evalBar, dom.board);
     dom.status = h('div', { class: 'banner', role: 'status', 'aria-live': 'polite' });
     dom.controls = h('div', { class: 'controls' });
     dom.info = h('div', { class: 'card stack learn-play-feedback' });
@@ -113,7 +116,7 @@ export function mount(root, params = []) {
         h('div', {}, h('h1', {}, 'Play & learn'), h('p', { class: 'muted' }, `${level.name} · ${level.elo} rating · playing ${userColor === 'w' ? 'White' : 'Black'}`)),
         h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/learn' }, 'Back to Learn'), h('button', { class: 'btn', onclick: setup }, 'New game'))),
       h('div', { class: 'game learn-play-game' },
-        h('div', { class: 'boardcol' }, dom.board),
+        h('div', { class: 'boardcol' }, evalWrap),
         h('div', { class: 'side stack' },
           h('div', { class: 'card stack' }, dom.controls, dom.status, dom.info, nav, h('h2', {}, 'Moves'), dom.moves))));
     renderControls();
@@ -241,8 +244,11 @@ export function mount(root, params = []) {
   }
 
   function showPosition(ply) {
-    viewPly = ply === moves.length ? null : ply;
+    const next = ply === moves.length ? null : ply;
+    if (next === viewPly) return;
+    viewPly = next;
     refresh();
+    play('move');
   }
 
   function refresh() {
@@ -253,6 +259,8 @@ export function mount(root, params = []) {
     const isLive = viewPly === null;
     const fen = fens[at];
     if (board.fen !== fen) board.setPosition(fen, { lastMove: move ? [move.from, move.to] : null });
+    const score = evals[Math.min(at, evals.length - 1)]?.cp ?? 0;
+    dom.evalW.style.height = `${winPct(score)}%`;
     board.setArrows(
       isLive && hintUci ? [{ from: hintUci.slice(0, 2), to: hintUci.slice(2, 4), brush: 'green' }] : [],
       ply && BADGED.includes(ply.cls) ? [{ square: ply.uci.slice(2, 4), svg: badgeSvg(ply.cls) }] : [],
